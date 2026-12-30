@@ -8,14 +8,16 @@ export class Inside extends World {
     super({
       name: 'inside', bloom: .16, gain: .96,
       sky: { stops: [[0, '#fbf9fd'], [.08, '#f1eff7'], [.3, '#e3e2ef'], [.6, '#d3d4e6'], [.85, '#c8cae0'], [1, '#c4c6de']], sun: [-.4, .8, .4], sunColor: '#fff3e4', halo: [.03, 0, 0, 0] },
+      key: { dir: [-.12, 1, .22], color: '#fff6ea', power: .5, range: [.5, 1.1], open: 1.1 },
       floor: { color: '#fbfaff', amb: '#dcdbe8', level: .3, wet: .62, fog: 300 }
     });
     this.entry = [0, 27]; this.ring([0, 8.3, -48], 0, 9.25); this.angle = 0; this.target = 0; this.sel = 0;
   }
   async load() {
     const [h, gl, gh] = await Promise.all([this.baked('s5'), tex('assets/s5_globes_l.webp'), bin('assets/s5_globes.json')]);
-    this.own(this.still, ['uRelief']).uRelief.value = .5;
-    const m = this.gmat = bakedMaterial(this); m.uniforms.uMap.value = gl; m.uniforms.uM.value = gh.M; m.uniforms.uGain.value = .92; this.globes = [];
+    { const P = gh.attr.position.array, K = gh.attr.cls.array; for (let i = 0; i < K.length; i++) { const x = P[i * 3] - 12 * Math.round(P[i * 3] / 12), z = P[i * 3 + 2], r = Math.hypot(x, z); if (K[i] === 3 && Math.abs(r - 1.5764) < .004) { P[i * 3] += x * .0165; P[i * 3 + 2] = z * 1.0165; if (Math.abs(gh.attr.normal.array[i * 3 + 1]) < .3) { K[i] = 12; gh.attr.col.array.set([27, 27, 42, 74], i * 4); } } } } // the floors reach the glass, a dark seal closes the gap
+    this.own(this.still, ['uRelief']).uRelief.value = .5; this.mat.uniforms.uSalted.value = 0;
+    const m = this.gmat = bakedMaterial(this); m.uniforms.uMap.value = gl; m.uniforms.uM.value = gh.M; m.uniforms.uGain.value = .92; m.uniforms.uDS.value = 4.2; m.uniforms.uSalted.value = 0; this.globes = [];
     const part = k => { const [start, count] = gh.parts[k], g = new T.BufferGeometry(); for (const a in gh.attr) g.setAttribute(a, gh.attr[a]); g.setIndex(gh.index); g.setDrawRange(start, count); const me = new T.Mesh(g, m); me.frustumCulled = false; me.position.fromArray(gh.pivots[k]).negate(); const p = new T.Group(); p.add(me); return p; };
     const sph = new T.SphereGeometry(GR, 56, 36);
     for (let i = 0; i < N; i++) {

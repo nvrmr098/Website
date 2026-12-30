@@ -1,7 +1,7 @@
 // Turns one number (how far you have scrolled) into cameras, portals and passes.
 import * as T from './vendor/three.js';
 import { Stage, U } from './stage.js';
-import { clamp, mix, smooth, tex, cloudTex } from './core.js';
+import { clamp, mix, smooth, tex, cloudTex, small } from './core.js';
 const v4 = new T.Vector4();
 
 export class Director {
@@ -10,14 +10,13 @@ export class Director {
     this.vcam.matrixAutoUpdate = false; this.ptr = { x: 0, y: 0, sx: 0, sy: 0 }; this.wide = true; this.active = 0; this.t = 0; this._p = new T.Vector3(); this._r = new T.Raycaster(); this._d = 0;
   }
   async init(aspect) {
-    U.uSalt.value = await tex('assets/salt.webp', { data: true, repeat: true, aniso: 16 });
-    cloudTex.value = await tex('assets/clouds.webp', { data: true });
-    this.wide = aspect > 1.18; const W = this.worlds;
-    await W[0].load(this.wide);
+    const S = this.stage, W = this.worlds; small.value = S.r.capabilities.maxTextureSize < 8192 || Math.min(screen.width, screen.height) < 600 || (navigator.deviceMemory || 8) <= 4; this.wide = aspect > 1.18;
+    await Promise.all([tex('assets/salt.webp', { grey: true, mips: false }).then(t => { U.uSalt.value = S.relief(t); }), tex('assets/clouds.webp', { data: true }).then(t => { cloudTex.value = t; }), W[0].load(this.wide)]);
     for (let i = 0; i < W.length; i++) W[i].exit && W[i].link(W[(i + 1) % W.length]);
   }
-  async rest() {
+  async rest(now = false) {
     const W = this.worlds;
+    try { const t = await tex('assets/surfaces.webp', { grey: true, mips: false }); U.uDet.value = this.stage.relief(t, 4); if (now) U.uDK.value = 1; else this.fresh = true; } catch (e) { console.error('surfaces', e); }
     for (let i = 1; i < W.length; i++) { try { await W[i].load(this.wide); } catch (e) { console.error('world', i, e); continue; } await this.warm(i); if (W[i].exit) W[i].link(W[(i + 1) % W.length]); W[i].paths = null; W[i - 1].exit && W[i - 1].link(W[i]); }
   }
   resize(w, h, dpr) { this.aspect = w / h; this.stage.resize(w, h, dpr); for (const x of this.worlds) x.paths = null; this.worlds[0].path(this.aspect); for (const x of this.worlds) if (x.next) x.relink(); }
@@ -45,6 +44,7 @@ export class Director {
     this.stage.clock(true); this.draw(P, time, dt); this.stage.clock(false);
   }
   draw(P, time, dt) {
+    if (this.fresh && U.uDK.value < 1) U.uDK.value = Math.min(1, U.uDK.value + dt * 1.1);
     const s = this.stage, [i, t] = this.locate(P), w = this.worlds[i]; this.active = i; this.t = t;
     U.uTime.value = time; this.ptr.sx += (this.ptr.x - this.ptr.sx) * Math.min(1, dt * 3); this.ptr.sy += (this.ptr.y - this.ptr.sy) * Math.min(1, dt * 3);
     this.pose(this.cam, w, t); w.update(t, time, dt, this);
@@ -56,7 +56,8 @@ export class Director {
       if (show) {
         const v = this.vcam; v.matrixWorld.multiplyMatrices(w.toNext, this.cam.matrixWorld); v.matrixWorldInverse.copy(v.matrixWorld).invert(); v.position.setFromMatrixPosition(v.matrixWorld); v.projectionMatrix.copy(this.cam.projectionMatrix); v.projectionMatrixInverse.copy(this.cam.projectionMatrixInverse); v.fov = this.cam.fov; v.aspect = this.cam.aspect; v.matrixWorldAutoUpdate = false;
         const live = w.next.disc?.material.uniforms.uLive; if (live) live.value = 0;
-        w.next.update(Math.min(0, t - 1), time, dt, this); s.world(w.next, v, s.portal, size > .09, win);
+        w.next.update(Math.min(0, t - 1), time, dt, this); w.next.next?.begin?.(); // the ring behind the ring shows that world as it begins, not as you left it
+        s.world(w.next, v, s.portal, size > .09, win);
       }
       warp = smooth(w.cross - .1, w.cross, t);
     }
@@ -65,7 +66,10 @@ export class Director {
     const n = w.next, f = s.mFilm.uniforms; f.warp.value = warp; f.bloom.value = w.bloom; s.present();
   }
   // compile and upload before a world is needed, so that walking in never stutters
-  async warm(i) { const w = this.worlds[i], r = this.stage.r; w.scene.traverse(o => { const u = o.material?.uniforms; if (u) for (const k in u) { const t = u[k].value; if (t?.isTexture && t.image && !t.isRenderTargetTexture) r.initTexture(t); } }); try { await r.compileAsync(w.scene, this.cam); } catch { } }
+  async warm(i) {
+    const w = this.worlds[i], r = this.stage.r, all = new Set(), rest = i ? () => new Promise(f => window.requestIdleCallback ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 40)) : async () => { };
+    w.scene.traverse(o => { const u = o.material?.uniforms; if (u) for (const k in u) { const t = u[k].value; if (t?.isTexture && t.image && !t.isRenderTargetTexture) all.add(t); } }); for (const t of [...all, ...(w.maps || [])]) { await rest(); r.initTexture(t); } // one at a time, so that nothing stutters
+    try { await r.compileAsync(w.scene, this.cam); } catch { } }
   iris(v) { this.stage.mFilm.uniforms.iris.value = v; }
   ray(x, y) { this._r.setFromCamera(new T.Vector2(x, y), this.cam); return this._r.ray; }
   // a ball in the world as a circle on the page

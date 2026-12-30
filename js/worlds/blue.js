@@ -6,6 +6,7 @@ export class Blue extends World {
     super({
       name: 'blue', bloom: .42, gain: .92, stars: .55,
       sky: { stops: [[0, '#a5c1ff'], [.045, '#6d94f3'], [.16, '#355cd6'], [.4, '#1f3cab'], [.75, '#14297a'], [1, '#0f1f60']], sun: [0, .06, -1], sunColor: '#ffb48a', halo: [.02, .1, .2, 0] },
+      key: { at: [2.3, 5.6, -21.9], color: '#ffc27a', power: 1.6, range: [.5, 1.6], open: 2.5 },
       floor: { color: '#e2e6f6', amb: '#2c46a0', level: .36, wet: 1 }
     });
     this.ring([0, 8.3, -66], 0, 9.25);

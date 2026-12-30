@@ -6,6 +6,7 @@ export class Noon extends World {
     super({
       name: 'noon', bloom: .3, gain: .72,
       sky: { stops: [[0, '#e2f4ff'], [.05, '#b3e1ff'], [.18, '#66bafa'], [.42, '#2f8fe9'], [.78, '#1667ca'], [1, '#0f55b3']], sun: [-.62, .62, .5], sunColor: '#fff2d0', halo: [.05, .25, .5, 0] },
+      key: { dir: [-.62, .62, .5], color: '#fff0d2', power: 1.72, range: [.7, 1.3], open: 1.5 },
       floor: { color: '#f3f6fb', amb: '#e8eef6', level: .37, wet: .95 }
     });
     this.ring([17, 8.3, -66], -14 * Math.PI / 180, 9.25);

@@ -68,6 +68,11 @@ void main(){
   gl_FragColor = vec4(a, 1.);
 }`;
 
+// Grey height pictures become slope (red, green) and height (blue) on the graphics card, so they cost little to load and keep every detail
+const RELIEF = `uniform sampler2D t; uniform vec4 box; uniform float px, k; float H(vec2 u){ return textureLod(t, box.xy + clamp(fract(u), vec2(px*.5), vec2(1. - px*.5))*box.zw, 0.).r; }
+void main(){ vec2 g = vec2(H(vUv + vec2(px, 0.)) - H(vUv - vec2(px, 0.)), H(vUv + vec2(0., px)) - H(vUv - vec2(0., px)))*k; gl_FragColor = vec4(clamp(g*.5 + .5, 0., 1.), H(vUv), 1.); }`;
+const GAIN = [5.67, 4.11, 1.65, 2.97, 2.32, 3.86, 2.6, 2.12, 12.1, 4.18, 51, 1.96, 3.04, 25.5, 2.63, 1.11];
+
 export class Stage {
   constructor(canvas) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -138,6 +143,13 @@ export class Stage {
     if (on) { if (!this.open && this.wait.length < 5) { this.open = g.createQuery(); g.beginQuery(e.TIME_ELAPSED_EXT, this.open); } return; }
     if (this.open) { g.endQuery(e.TIME_ELAPSED_EXT); this.wait.push(this.open); this.open = null; }
     while (this.wait.length && g.getQueryParameter(this.wait[0], g.QUERY_RESULT_AVAILABLE)) { const q = this.wait.shift(); if (!g.getParameter(e.GPU_DISJOINT_EXT)) this.times.push(g.getQueryParameter(q, g.QUERY_RESULT) / 1e6); g.deleteQuery(q); }
+  }
+  relief(tex, n = 1) {
+    const S = tex.image.width / n, o = { type: T.UnsignedByteType, format: T.RGBAFormat, colorSpace: T.NoColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, depthBuffer: false, generateMipmaps: false, anisotropy: Math.min(n > 1 ? 8 : 16, this.aniso) };
+    const rt = n > 1 ? new T.WebGLArrayRenderTarget(S, S, n * n, o) : new T.WebGLRenderTarget(S, S, o), m = this.mRelief ??= pass(RELIEF, { t: { value: null }, box: { value: new T.Vector4() }, px: { value: 0 }, k: { value: 1 } }), u = m.uniforms; u.t.value = tex; u.px.value = 1 / S;
+    if (n > 1) Object.assign(rt.texture, { wrapS: o.wrapS, wrapT: o.wrapT, minFilter: o.minFilter, magFilter: o.magFilter, anisotropy: o.anisotropy });
+    for (let i = 0; i < n * n; i++) { if (i === n * n - 1) rt.texture.generateMipmaps = true; u.box.value.set(i % n / n, 1 - (Math.floor(i / n) + 1) / n, 1 / n, 1 / n); u.k.value = n > 1 ? GAIN[i] : 3.66; this.quad.material = m; this.r.setRenderTarget(rt, i); this.r.render(this.qs, this.qc); }
+    this.r.setRenderTarget(null); tex.image.close?.(); tex.dispose(); return rt.texture;
   }
   // wait until the card has finished everything it was given
   sync() { const p = new Uint8Array(4); this.r.setRenderTarget(null); this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, p); }

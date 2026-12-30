@@ -47,7 +47,7 @@ const READ = [0, .21, .2, .2, .2, .2];
 
 // ink and shade behind the words, per scene
 const INK = { dark: ['#2a1030', '#5a2f4c'], light: ['#ffffff', '#e6e6ff'] };
-const mood = (i, t) => i === 0 ? (t > .86 ? ['navy', 'rgba(226,241,255,.8)'] : t > .2 ? ['light', 'rgba(74,22,58,.72)'] : ['light', 'rgba(74,22,58,.5)']) : i === 1 ? (t > .9 ? ['light', 'rgba(96,20,34,.6)'] : ['navy', 'rgba(226,241,255,.86)']) : i === 2 ? ['light', t < .36 ? 'rgba(96,20,34,.66)' : 'rgba(40,10,48,.6)'] : i === 3 ? (t > .85 ? ['navy', 'rgba(250,249,254,.8)'] : ['light', 'rgba(9,13,58,.7)']) : i === 4 ? (t > .88 ? ['light', 'rgba(12,28,104,.7)'] : ['navy', 'rgba(250,249,254,.9)']) : ['light', 'rgba(12,28,104,.72)'];
+const mood = (i, t) => i === 0 ? (t > .86 ? ['navy', 'rgba(226,241,255,.8)'] : t > .2 ? ['light', 'rgba(74,22,58,.72)'] : ['light', 'rgba(74,22,58,.5)']) : i === 1 ? (t > .9 ? ['light', 'rgba(96,20,34,.6)'] : ['navy', 'rgba(226,241,255,.93)']) : i === 2 ? ['light', t < .36 ? 'rgba(96,20,34,.66)' : 'rgba(40,10,48,.6)'] : i === 3 ? (t > .85 ? ['navy', 'rgba(250,249,254,.8)'] : ['light', 'rgba(9,13,58,.7)']) : i === 4 ? (t > .88 ? ['light', 'rgba(12,28,104,.7)'] : ['navy', 'rgba(250,249,254,.9)']) : ['light', 'rgba(12,28,104,.72)'];
 INK.navy = ['#0d1a45', '#2a3d78'];
 
 // ---- dial --------------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ try {
     if (snd && sb.getAttribute('aria-pressed') === 'true') { const m = D.worlds[3]; snd.tune(scene, scene === 3 ? clamp(m.net.err * 2.4) * (1 - m.force.value) : 0, [.7, 1, .6, .35, .9, .4][scene]); }
   }
   window.shot = (P, time = 3, o = {}) => { D.ptr.sx = D.ptr.sy = D.ptr.x = D.ptr.y = 0; Ps = Pt = P; if (o.reset) D.worlds[3].net.reset(o.reset); if (o.shape) D.worlds[3].teach(o.shape); scrollTo({ top: toY(P), behavior: 'instant' }); if (o.train) for (let i = 0; i < o.train; i++) D.worlds[3].net.step(40, .012); show(P); D.iris(0); D.frame(P, time, .016); D.frame(P, time, .016); D.stage.r.getContext().finish(); return D.locate(P); };
-  if (Q.has('still')) { await D.rest(); window.shot(Ps); boot.remove(); document.title = 'ready'; }
+  if (Q.has('still')) { await D.rest(true); window.shot(Ps); boot.remove(); document.title = 'ready'; }
   else {
     $('#bootn').textContent = '05:30'; $('#bootc').setAttribute('stroke-dasharray', '100 100'); requestAnimationFrame(frame); setTimeout(() => { opened = performance.now(); boot.classList.add('open'); setTimeout(() => boot.remove(), 1000); caption(scene); }, 260);
     D.rest();

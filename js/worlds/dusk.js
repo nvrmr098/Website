@@ -12,6 +12,7 @@ export class Dusk extends World {
     super({
       name: 'dusk', bloom: .62, gain: .8,
       sky: { stops: PAL.a[0].map((c, i) => [PAL.a[1][i], c]), sun: [0, .3, -1], sunColor: '#ffb45a', halo: [.1, .5, .9, 0] },
+      key: { at: [.5, 13.6, -34], color: '#ffd27a', power: 1.4, range: [.5, 1.2], open: 2.2 },
       floor: { color: '#f4e4dc', amb: '#a8604f', level: .36, wet: 1 }
     });
     for (const k in PAL) PAL[k].lin ??= PAL[k][0].map(lin);
@@ -21,7 +22,7 @@ export class Dusk extends World {
     try { await document.fonts.load('750 46px Anek'); } catch { }
     const [h, al, ah] = await Promise.all([this.baked('s3', { map: 'a', ground: false }), tex('assets/s3_arm_l.webp'), bin('assets/s3_arm.json')]);
     const st = {}; await Promise.all(['a', 'b', 'c'].map(async k => { const [l, g] = await Promise.all([tex(`assets/s3${k}_l.webp`), tex(`assets/s3${k}_g.webp`, { aniso: 8 })]); st[k] = { l, g, amb: new T.Color().setRGB(...h.ambs[k], T.LinearSRGBColorSpace) }; }));
-    this.st = st; this.mat.side = T.DoubleSide; const u = this.ground.material.uniforms; u.uPatch.value.set(...h.patch); u.uM.value = h.M * this.gain; u.uHas.value = 1; u.uHole.value.set(h.well[0], -h.well[1], h.well[2]);
+    this.st = st; this.maps = ['b', 'c'].flatMap(k => [st[k].l, st[k].g]); this.mat.side = T.DoubleSide; this.mat.uniforms.uSide.value = 1; const u = this.ground.material.uniforms; u.uPatch.value.set(...h.patch); u.uM.value = h.M * this.gain; u.uHas.value = 1; u.uHole.value.set(h.well[0], -h.well[1], h.well[2]);
     // robot
     const m = this.arm = litMaterial(this); m.uniforms.uMap.value = al; m.uniforms.uM.value = ah.M; this.rob = {};
     const part = k => { const [start, count] = ah.parts[k], g = new T.BufferGeometry(); for (const a in ah.attr) g.setAttribute(a, ah.attr[a]); g.setIndex(ah.index); g.setDrawRange(start, count); const me = new T.Mesh(g, m); me.frustumCulled = false; me.position.fromArray(ah.pivots[k]).negate(); const p = new T.Group(); p.add(me); return p; };
@@ -51,6 +52,7 @@ export class Dusk extends World {
       [.88, ex + nx * 9, 9.2, ez + nz * 9 + 4, ex - nx * 30, 8.3, ez - nz * 30, 48, 0, 0], [.94, ex, 8.3, ez, ex - nx * 50, 8.3, ez - nz * 50, 50, 0, 0]
     ]);
   }
+  begin() { for (let i = 0; i < 6; i++) { this.sky.Sky.value[i].copy(PAL.a.lin[i]); this.sky.E.value[i] = PAL.a[1][i]; } this.sky.Halo.value.set(.1, .42, .55, 0); this.stars.value = 0; }
   update(t, time) {
     if (!this.ready) return;
     const s = this.s = smooth(.1, .66, t), k = s * 2, A = k < 1 ? 'a' : 'b', B = k < 1 ? 'b' : 'c', f = k < 1 ? k : k - 1, S = this.st;
@@ -62,7 +64,7 @@ export class Dusk extends World {
     const y = s < .5 ? mix(13.6, 4.6, smooth(0, .5, s)) : mix(4.6, -4.9, smooth(.5, 1, s)), x = .5, z = mix(-34, -33, clamp(s * 2)); this.sunMesh.position.set(x, y, z);
     const hot = this.sunM.uniforms.uC.value.lerpColors(lin('#ffd98a'), lin('#ff8f3a'), clamp(s * 1.6)); const up = smooth(-3.4, 1.5, y);
     this.sky.Halo.value.set(.1 * up, .42 * up, .55 * up, 0); this.sky.Sun.value.set(x, Math.max(y, .3), z - 6).normalize(); this.sky.SunC.value.lerpColors(lin('#ffc06a'), lin('#ff6a30'), clamp(s * 1.6));
-    const a = this.arm.uniforms; a.uLamp.value.set(x, Math.max(y, .2), z); a.uLampC.value.copy(hot).multiplyScalar(2.6 * up + .1); a.uAmbT.value.lerpColors(lin(k < 1 ? '#c97a62' : '#7a3f5c'), lin(k < 1 ? '#7a3f5c' : '#2c3478'), f); this.tagGain.value = mix(.8, .16, s);
+    const a = this.arm.uniforms; a.uLamp.value.set(x, Math.max(y, .2), z); a.uLampC.value.copy(hot).multiplyScalar(2.6 * up + .1); this.key.value.set(x, Math.max(y, .2), z, 1); this.keyC.value.copy(hot).multiplyScalar(1.5 * up); a.uAmbT.value.lerpColors(lin(k < 1 ? '#c97a62' : '#7a3f5c'), lin(k < 1 ? '#7a3f5c' : '#2c3478'), f); this.tagGain.value = mix(.8, .16, s);
     if (this.cloud) { const c = this.cloud.material.uniforms, q = k < 1 ? 0 : 1; c.uLit.value.lerpColors(this.cloudA[q], this.cloudA[q + 1], f); c.uAm.value.lerpColors(this.cloudB[q], this.cloudB[q + 1], f); }
     // arm: two links, joint axis horizontal
     const sh = V3(10, 3.6, -37), wr = V3(x, y + 3.5, z), dx = wr.x - sh.x, dy = wr.y - sh.y, dz = wr.z - sh.z, h = Math.hypot(dx, dz), D = Math.min(Math.hypot(h, dy), 17.45), th = Math.atan2(-dz, dx), el = Math.atan2(dy, h), q = Math.acos(clamp((81 + D * D - 72.25) / (18 * D), -1, 1)), a1 = el + q;

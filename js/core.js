@@ -40,27 +40,88 @@ void main(){ vec3 d = normalize(vD); vec3 c = usky(vec3(d.x, abs(d.y), d.z));
   m.frustumCulled = false; m.renderOrder = 20; return m; // last of the solid things, so that only visible sky costs time
 }
 
+// ---- surfaces: relief, sheen and colour on top of the baked light ---------------------------
+// One row per material: texture repeats per metre, relief, colour contrast, roughness | mirror strength, large blotches, dirt in the hollows, texture layer
+const MAT = [
+  [.40, .95, .11, .93, .030, .075, .26, 0],   // 0 plaster
+  [1.05, .22, .05, .34, .045, .09, .06, 1],  // 1 painted metal
+  [2.20, .24, .04, .42, .045, .05, .06, 2],  // 2 plastic
+  [2.40, .85, .40, 1.0, .020, .12, .45, 3],  // 3 cloth
+  [.85, .40, .62, .52, .040, .22, .25, 4],   // 4 wood
+  [.42, .55, .16, .74, .035, .16, .34, 5],   // 5 stone
+  [.95, 1.25, .75, .55, .040, .30, .75, 6],  // 6 leaves
+  [1.10, .34, .10, .95, .020, .07, .12, 7],  // 7 paper
+  [.80, 1.0, .34, .95, .020, .22, .50, 8],   // 8 moon rock
+  [.34, .85, .30, .40, .045, .16, .40, 9],   // 9 peel
+  [.25, .03, .00, .05, .070, .00, .00, 10],  // 10 glass and water
+  [1.30, .38, .22, .30, .720, .10, .12, 11], // 11 brass and steel
+  [1.0, .00, .00, 1.0, .000, .00, .00, 10],  // 12 lamps and screens
+  [.36, .02, .00, .20, .045, .06, .05, 15]   // 13 terrazzo
+];
+const f2 = x => { const s = String(Math.round(x * 1e4) / 1e4); return s.includes('.') ? s : s + '.'; };
+export const SURF = `uniform highp sampler2DArray uDet; uniform float uDS, uDK, uSide, uSalted; uniform vec4 uKey; uniform vec3 uKeyC, uKeyR;
+const vec4 SA[14] = vec4[14](${MAT.map(m => `vec4(${m.slice(0, 4).map(f2)})`)});
+const vec4 SB[14] = vec4[14](${MAT.map(m => `vec4(${m.slice(4).map(f2)})`)});
+// texture from three sides, only the sides that count; returns slope in xyz and height in w
+vec4 tri(vec3 p, vec3 n, vec3 dx, vec3 dy, float layer){
+ vec3 w = max(abs(n) - .3, 0.); w *= w; w /= w.x + w.y + w.z + 1e-5; vec4 r = vec4(0.);
+ if(w.z > .02){ vec3 t = textureGrad(uDet, vec3(p.xy, layer), dx.xy, dy.xy).xyz; r += vec4((t.xy*2. - 1.)*vec2(1.), 0., t.z)*w.z; }
+ if(w.x > .02){ vec3 t = textureGrad(uDet, vec3(p.zy, layer), dx.zy, dy.zy).xyz; r += vec4(0., t.y*2. - 1., t.x*2. - 1., t.z)*w.x; }
+ if(w.y > .02){ vec3 t = textureGrad(uDet, vec3(p.xz, layer), dx.xz, dy.xz).xyz; r += vec4(t.x*2. - 1., 0., t.y*2. - 1., t.z)*w.y; }
+ return r; }
+// terrazzo all the way through, as if the shape had been cut out of one block
+vec3 chips(vec3 p, vec3 alb){ p = p*7.2 + .31; vec3 i = floor(p), f = fract(p), id = vec3(0.); float a = 9., b = 9.;
+ for(int z = -1; z < 2; z++) for(int y = -1; y < 2; y++) for(int x = -1; x < 2; x++){ vec3 g = vec3(x, y, z), c = i + g, h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6))))*43758.5453); vec3 d = g + h - f; float l = dot(d, d); if(l < a){ b = a; a = l; id = h; } else if(l < b) b = l; }
+ float e = sqrt(b) - sqrt(a), w = fwidth(p.x) + fwidth(p.y) + fwidth(p.z), t = .10 + .42*fract(id.x*7.7), on = smoothstep(t - w*.6 - .01, t + w*.6 + .01, e)*step(.30, id.z);
+ float q = fract(id.y*13.7); vec3 c = q < .27 ? vec3(1., .27, .15) : q < .46 ? vec3(.07, .16, .66) : q < .64 ? vec3(1., .50, .06) : q < .8 ? vec3(.03, .36, .34) : q < .9 ? vec3(.95, .48, .55) : vec3(.10, .09, .16);
+ return mix(mix(alb, alb*c, on*.9), alb*vec3(.80, .74, .76), smoothstep(.5, 1.6, w)); }
+// p, n: place and direction on the object itself; R turns them into the world. light: baked. Returns finished light.
+vec3 surface(int k, vec3 p, vec3 n, mat3 R, vec3 W, vec3 V, vec3 alb, vec3 light, vec3 lamp){
+ vec4 a = SA[k], b = SB[k]; vec3 q = p*a.x*uDS, dx = dFdx(q), dy = dFdy(q); vec4 t = k == 10 ? vec4(0., 0., 0., .5) : tri(q, n, dx, dy, b.w);
+ t.xyz *= uDK; float h = mix(.5, t.w, uDK), m = mix(.5, texture(uDet, vec3(q.xy*.11 + q.z*vec2(.083, .061) + .37, 13.)).z, uDK);
+ vec3 N0 = normalize(R*n), g = t.xyz*a.y; g -= n*dot(n, g); vec3 N = normalize(R*normalize(n - g));
+ if(k == 10 && n.y > .8){ vec2 u = W.xz*2.6; N = normalize(N + .05*vec3(sin(u.x + uTime*1.3) + sin(u.y*1.7 - uTime), 0., cos(u.y + uTime*1.1) + sin(u.x*1.9 + uTime*.8))); }
+ // paint: blotches and grain
+ alb *= max(0., 1. + (h - .5)*a.z*2. + (m - .5)*b.y*2.);
+ if(k == 4) alb = mix(alb, alb*vec3(.62, .5, .44), (1. - h)*.75*uDK);
+ // salt creeps up everything that stands in the wet
+ if(k == 0 || k == 5){ float z = W.y + (h - .5)*.55 + (m - .5)*1.1; alb = mix(alb, vec3(.88, .85, .85)*max(max(alb.r, max(alb.g, alb.b)), .55), smoothstep(.62, .06, z)*.6*uDK*uSalted); alb *= 1. - .22*smoothstep(.16, .04, W.y)*uSalted; }
+ if(k == 13) alb = chips(p, alb);
+ // how much of the baked light comes straight from the lamp or the sun, and how the relief catches it
+ float e = dot(light, vec3(.3, .5, .2)), sun = smoothstep(uKeyR.x, uKeyR.y, e); vec3 L = uKey.w > .5 ? normalize(uKey.xyz - W) : uKey.xyz; if(uSide > .5 && !gl_FrontFacing){ N = -N; N0 = -N0; }
+ vec3 D = normalize(mix(normalize(vec3(L.x*.45, 1., L.z*.45)), L, .35 + .65*sun)); float fl = mix(.62, .24, sun), d0 = max(dot(N0, D), 0.), d1 = max(dot(N, D), 0.);
+ light *= clamp((fl + d1)/(fl + d0), .35, 1.9)*(1. - b.z*(1. - h)*uDK);
+ // sheen: the sky in the paint, and the lamp as a highlight
+ float nv = clamp(dot(N, V), .0, 1.), ro = a.w, F0 = b.x, fr = F0 + (1. - F0)*pow(1. - nv, 5.)*(1. - ro)*(1. - ro*.4); vec3 r = reflect(-V, N), env = usky(normalize(vec3(r.x, abs(r.y) + .01, r.z))); if(r.y < 0.) env *= mix(1., .55, smoothstep(0., -.35, r.y));
+ float open = clamp(e*uKeyR.z, .12, 1.); vec3 c = alb*(light + lamp)*(k == 11 ? .30 : 1. - F0);
+ vec3 H = normalize(L + V); float al = max(ro*ro, .012), nh = max(dot(N, H), 0.), den = nh*nh*(al*al - 1.) + 1., spec = min(al*al/(den*den)*.25, 40.)*(F0 + (1. - F0)*pow(1. - max(dot(V, H), 0.), 5.))*max(dot(N, L), 0.);
+ vec3 tint = k == 11 ? alb : vec3(1.); c += tint*(env*fr*open*mix(1., .35, ro) + uKeyC*spec*mix(sun, 1., uKey.w*.0)*mix(1., .5, ro));
+ return c; }
+`;
+export const surfU = w => ({ uDet: U.uDet, uDK: U.uDK, uDS: { value: 1 }, uSide: { value: 0 }, uSalted: { value: 1 }, uKey: w.key, uKeyC: w.keyC, uKeyR: w.keyR, uTime: U.uTime });
+
 // ---- salt floor ----------------------------------------------------------
 export function floorMaterial(world, o) {
   return new T.ShaderMaterial({
     uniforms: {
-      ...skyU(world.sky), uTime: U.uTime, uRes: U.uRes, uMir: U.uMir, uSalt: U.uSalt, uDrops: U.uDrops,
+      ...skyU(world.sky), uTime: U.uTime, uRes: U.uRes, uMir: U.uMir, uSalt: U.uSalt, uDrops: U.uDrops, uDet: U.uDet, uDK: U.uDK, uKey: world.key, uKeyC: world.keyC, uKeyR: world.keyR,
       uG: { value: null }, uG2: { value: null }, uMixG: { value: 0 }, uHas: { value: 0 }, uPatch: { value: new T.Vector4(0, 0, 1, 1) }, uAmb: { value: lin(o.amb || '#888888') }, uAmb2: { value: lin(o.amb2 || '#888888') }, uM: { value: 3 },
       uCol: { value: lin(o.color || '#efe7ea') }, uWet: { value: o.wet ?? 1 }, uLevel: { value: o.level ?? .34 }, uRain: { value: new T.Vector4(0, 0, 0, 0) }, uHole: { value: V3(0, 0, 0) }, uFog: { value: o.fog ?? 420 }, uRough: { value: o.rough ?? 1 }
     },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-    fragmentShader: `${CODE} varying vec3 vW; uniform float uTime, uM, uMixG, uHas, uWet, uLevel, uFog, uRough; uniform vec2 uRes; uniform sampler2D uMir, uSalt, uG, uG2; uniform vec4 uPatch, uRain; uniform vec3 uAmb, uAmb2, uCol; uniform vec4 uDrops[10]; uniform vec3 uHole;
+    fragmentShader: `${CODE} varying vec3 vW; uniform float uTime, uM, uMixG, uHas, uWet, uLevel, uFog, uRough, uDK; uniform vec2 uRes; uniform sampler2D uMir, uSalt, uG, uG2; uniform highp sampler2DArray uDet; uniform vec4 uPatch, uRain, uKey; uniform vec3 uAmb, uAmb2, uCol, uKeyC, uKeyR; uniform vec4 uDrops[10]; uniform vec3 uHole;
 ${SKY}
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
 vec2 drop(vec2 p, vec2 c, float t, float a){ vec2 d = p - c; float r = length(d) + 1e-4; float w = r - t*2.1; float e = exp(-w*w*2.6)*exp(-t*.95)*smoothstep(0., .12, t); return d/r*sin(w*8.)*e*a; }
 void main(){
   vec3 V = cameraPosition - vW; float dist = length(V); V /= dist; vec2 p = vW.xz;
   if(length(p - uHole.xy) < uHole.z) discard;
-  float near = 1. - smoothstep(18., 150., dist);
-  vec3 a = texture2D(uSalt, p/15.).rgb, b = texture2D(uSalt, p.yx/61. + .31).rgb;
-  vec2 n = (a.rg*2. - 1.)*near;
-  float height = mix(.3, a.b, near) + (b.b - .32)*.5;
-  float dry = smoothstep(uLevel - .05, uLevel + .1, height);
+  float near = 1. - smoothstep(18., 150., dist), close = (1. - smoothstep(9., 44., dist))*uDK;
+  vec3 a = texture2D(uSalt, p/15.).rgb, b = texture2D(uSalt, p.yx/61. + .31).rgb, cr = mix(vec3(.5), texture(uDet, vec3(p*.62, 12.)).xyz, close);
+  vec2 s0 = (a.rg*2. - 1.)*near, s1 = (cr.rg*2. - 1.);
+  float height = mix(.18, a.b, near) + (b.b - .17)*.45 + (cr.b - .5)*.07;
+  float dry = smoothstep(uLevel - .07, uLevel + .07, height);
+  vec2 n = s0*1.25 + s1*mix(.04, .5, dry);
   vec2 rip = vec2(0.);
   for(int i = 0; i < 10; i++){ float t = uTime - uDrops[i].z; if(t < 5. && t > 0.) rip += drop(p, uDrops[i].xy, t, uDrops[i].w); }
   if(uRain.w > .01){ float rr = length(p - uRain.xy); if(rr < uRain.z*1.6){ float amt = uRain.w*smoothstep(uRain.z*1.6, uRain.z*.6, rr);
@@ -71,19 +132,23 @@ void main(){
   float ed = min(min(g.x, 1. - g.x), min(g.y, 1. - g.y)); float in_ = smoothstep(.0, .09, ed)*uHas;
   vec3 irr = mix(uAmb, texture2D(uG, g).rgb*uM, in_);
   if(uMixG > .001) irr = mix(irr, mix(uAmb2, texture2D(uG2, g).rgb*uM, in_), uMixG);
-  vec3 alb = uCol*(.86 + .3*(height - .3)*near); alb *= mix(.82, 1., dry);
-  vec3 dif = alb*irr*(1. - dot(n, vec2(.35, .2)));
+  vec3 alb = uCol*(.90 + .32*(height - .2)*near)*(1. + (cr.b - .5)*.42*dry); alb *= mix(.80, 1.02, dry);
+  // relief: the crust catches the sun, the film of water stays flat
+  vec3 L = uKey.w > .5 ? normalize(uKey.xyz - vW) : uKey.xyz, N = normalize(vec3(-n.x, 1., -n.y)); float e = dot(irr, vec3(.3, .5, .2)), sun = smoothstep(uKeyR.x, uKeyR.y, e), up = max(L.y, .04);
+  vec3 D = normalize(mix(vec3(L.x*.5, 1., L.z*.5), L, .25 + .65*sun)); float fl = mix(.5, .2, sun); vec3 dif = alb*irr*mix(1., clamp((fl + max(dot(N, D), 0.))/(fl + D.y), .4, 2.1), .25 + .75*dry);
   // reflection
   vec2 suv = gl_FragCoord.xy/uRes;
-  vec2 off = (n*mix(.006, .05, dry) + swell + rip*.05)*vec2(1., 1.6)/(1. + dist*.012);
-  float lod = mix(.6, 3.6, dry)*uRough;
+  vec2 off = (n*mix(.0035, .05, dry) + swell + rip*.05)*vec2(1., 1.6)/(1. + dist*.012);
+  float lod = mix(.0, 3.6, dry)*uRough + smoothstep(20., 160., dist)*.6;
   vec2 q = clamp(suv + off, vec2(.002), vec2(.998));
-  vec3 ref = dec(textureLod(uMir, q, lod).rgb)*.5 + dec(textureLod(uMir, clamp(q + vec2(0., .012), 0., .998), lod + 1.).rgb)*.3 + dec(textureLod(uMir, clamp(q - vec2(0., .02), .002, 1.), lod + 1.6).rgb)*.2;
+  vec3 ref = dec(textureLod(uMir, q, lod).rgb); if(dry > .02 || dist > 12.) ref = mix(ref, ref*.5 + dec(textureLod(uMir, clamp(q + vec2(0., .010), 0., .998), lod + 1.).rgb)*.3 + dec(textureLod(uMir, clamp(q - vec2(0., .016), .002, 1.), lod + 1.6).rgb)*.2, max(dry, smoothstep(12., 60., dist)));
   float ct = clamp(V.y, 0., 1.);
   float F = .035 + .965*pow(1. - ct, 4.2);
-  F *= mix(1., .42, dry)*uWet;
-  vec3 c = mix(dif*mix(.93, 1.04, dry), ref, clamp(F, 0., .97));
+  F *= mix(1., .36, dry)*uWet;
+  vec3 c = mix(dif*mix(.93, 1.05, dry), ref, clamp(F, 0., .97));
   c += irr*max(0., dot(rip, vec2(.6, .8)))*.12;
+  // salt crystals that flash when their facet meets the light
+  if(close*dry > .02){ vec3 H = normalize(L + V); float id = h1(floor(p*46.)); vec3 fN = normalize(vec3((h1(floor(p*46.) + 7.1) - .5)*1.5, 1., (h1(floor(p*46.) + 3.7) - .5)*1.5)); float gl = smoothstep(.985, .9995, dot(fN, H))*step(.55, id)*smoothstep(.5, .12, length(fract(p*46.) - .5)); c += uKeyC*gl*close*dry*(.25 + sun)*2.2; }
   vec3 hz = usky(normalize(vec3(-V.x, .004, -V.z)));
   c = mix(c, hz, smoothstep(uFog, uFog*4.2, dist)*.92);
   gl_FragColor = vec4(enc(c), 1.);
@@ -93,26 +158,44 @@ void main(){
 const floorGeo = new T.CircleGeometry(4000, 64).rotateX(-Math.PI / 2);
 
 // ---- baked meshes ----------------------------------------------------------
+const VERT = 'attribute vec4 col; attribute float cls; varying vec2 vUv; varying vec3 vW, vN, vO; varying vec4 vC; varying float vK; varying mat3 vR; void main(){ vUv = uv; vN = normal; vO = position; vC = vec4(col.rgb*col.rgb, col.a*col.a*12.); vK = cls; vR = mat3(modelMatrix); vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }';
+const FRAG = `${CODE} varying vec2 vUv; varying vec3 vW, vN, vO; varying vec4 vC; varying float vK; varying mat3 vR; uniform float uTime, uMirrorPass, uFog; ${SKY} ${SURF}
+vec3 haze(vec3 c){ vec3 d = vW - cameraPosition; float l = length(d); return mix(c, usky(normalize(vec3(d.x, abs(d.y) + .002, d.z))), 1. - exp(-l*l/(uFog*uFog))); }`;
 export function bakedMaterial(world, extra = {}) {
   return new T.ShaderMaterial({
-    uniforms: { ...skyU(world.sky), uMirrorPass: U.uMirrorPass, uMap: { value: null }, uMap2: { value: null }, uMix: { value: 0 }, uM: { value: 3 }, uFog: { value: 900 }, uGain: { value: 1 }, uTint: { value: V3(1, 1, 1) }, uRelief: { value: 0 }, ...extra },
-    vertexShader: 'varying vec2 vUv; varying vec3 vW, vN; void main(){ vUv = uv; vN = normal; vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-    fragmentShader: `${CODE} varying vec2 vUv; varying vec3 vW, vN; uniform sampler2D uMap, uMap2; uniform float uMix, uM, uMirrorPass, uFog, uGain, uRelief; uniform vec3 uTint; ${SKY}
-void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 c = texture2D(uMap, vUv, -1.).rgb*uM; if(uMix > .001) c = mix(c, texture2D(uMap2, vUv, -1.).rgb*uM, uMix); c *= uGain*uTint*(1. + uRelief*(dot(normalize(vN), vec3(-.58, .5, .64)) - .5));
- vec3 d = vW - cameraPosition; float l = length(d); c = mix(c, usky(normalize(vec3(d.x, abs(d.y) + .002, d.z))), 1. - exp(-l*l/(uFog*uFog))); gl_FragColor = vec4(enc(c), 1.); }`
+    uniforms: { ...skyU(world.sky), ...surfU(world), uMirrorPass: U.uMirrorPass, uMap: { value: null }, uMap2: { value: null }, uMix: { value: 0 }, uM: { value: 3 }, uFog: { value: 900 }, uGain: { value: 1 }, uTint: { value: V3(1, 1, 1) }, uRelief: { value: 0 }, ...extra },
+    vertexShader: VERT,
+    fragmentShader: `${FRAG} uniform sampler2D uMap, uMap2; uniform float uMix, uM, uGain, uRelief; uniform vec3 uTint;
+void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 e = texture2D(uMap, vUv, -.6).rgb*uM; if(uMix > .001) e = mix(e, texture2D(uMap2, vUv, -.6).rgb*uM, uMix); float hi = max(e.r, max(e.g, e.b)); if(hi > 1.7) e *= (1.7 + (hi - 1.7)*.38)/hi; int k = int(vK + .5); vec3 c, n = normalize(vN);
+ if(vC.a > .001) c = vC.rgb*vC.a; else if(uMirrorPass > .5 || k == 12) c = vC.rgb*uTint*e; else { e *= 1. + uRelief*(dot(n, vec3(-.58, .5, .64)) - .5); c = surface(k, vO, n, vR, vW, normalize(cameraPosition - vW), vC.rgb*uTint, e, vec3(0.)); }
+ gl_FragColor = vec4(enc(haze(c*uGain)), 1.); }`
   });
 }
 
-// Moving things: ambient light is baked, the lamp (sun) is computed
+// Moving things: soft light is baked, the lamp (sun) is computed
 export function litMaterial(world, extra = {}) {
   return new T.ShaderMaterial({
-    uniforms: { ...skyU(world.sky), uMirrorPass: U.uMirrorPass, uMap: { value: null }, uM: { value: 1 }, uAmbT: { value: lin('#888888') }, uLamp: { value: V3(0, 10, 0) }, uLampC: { value: lin('#ffffff') }, uFog: { value: 900 }, ...extra },
-    vertexShader: 'attribute vec4 col; varying vec2 vUv; varying vec3 vW, vN, vC; void main(){ vUv = uv; vC = col.rgb*col.rgb; vN = mat3(modelMatrix)*normal; vec4 w = modelMatrix*vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-    fragmentShader: `${CODE} varying vec2 vUv; varying vec3 vW, vN, vC; uniform sampler2D uMap; uniform float uM, uMirrorPass, uFog; uniform vec3 uAmbT, uLamp, uLampC; ${SKY}
-void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 n = normalize(vN); vec3 b = texture2D(uMap, vUv, -1.).rgb*uM; float ao = clamp(dot(b, vec3(.4))/max(dot(vC, vec3(.4)), .02), 0., 1.);
- vec3 lp = uLamp; if(uMirrorPass > .5) lp.y = -lp.y; vec3 L = lp - vW; float d2 = dot(L, L); L /= sqrt(d2); float nl = dot(n, L);
- vec3 c = b*uAmbT*(.75 + .25*n.y*(uMirrorPass > .5 ? -1. : 1.)) + vC*uLampC*(max(nl, 0.) + .12*max(0., nl + .5))*(120./(d2 + 40.))*mix(.35, 1., ao);
- vec3 d = vW - cameraPosition; float l = length(d); c = mix(c, usky(normalize(vec3(d.x, abs(d.y) + .002, d.z))), 1. - exp(-l*l/(uFog*uFog))); gl_FragColor = vec4(enc(c), 1.); }`
+    uniforms: { ...skyU(world.sky), ...surfU(world), uMirrorPass: U.uMirrorPass, uMap: { value: null }, uM: { value: 1 }, uAmbT: { value: lin('#888888') }, uLamp: { value: V3(0, 10, 0) }, uLampC: { value: lin('#ffffff') }, uFog: { value: 900 }, ...extra },
+    vertexShader: VERT,
+    fragmentShader: `${FRAG} uniform sampler2D uMap; uniform float uM; uniform vec3 uAmbT, uLamp, uLampC;
+void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 n = normalize(vN), N = normalize(vR*n); float ao = clamp(dot(texture2D(uMap, vUv, -.6).rgb*uM, vec3(.3333)), 0., 1.);
+ vec3 lp = uLamp; if(uMirrorPass > .5) lp.y = -lp.y; vec3 L = lp - vW; float d2 = dot(L, L); L /= sqrt(d2); float nl = dot(N, L);
+ vec3 amb = ao*uAmbT*(.75 + .25*N.y*(uMirrorPass > .5 ? -1. : 1.)), lamp = uLampC*(max(nl, 0.) + .12*max(0., nl + .5))*(120./(d2 + 40.))*mix(.35, 1., ao), c;
+ if(uMirrorPass > .5) c = vC.rgb*(amb + lamp); else c = surface(int(vK + .5), vO, n, vR, vW, normalize(cameraPosition - vW), vC.rgb, amb + lamp, vec3(0.));
+ gl_FragColor = vec4(enc(haze(c)), 1.); }`
+  });
+}
+
+// Things in the open sky: nothing shades them but themselves, so their light is worked out on the spot. glow: a flame inside
+export function airMaterial(world, { top = '#8d86b4', low = '#b98a86', gain = 1 } = {}) {
+  return new T.ShaderMaterial({
+    side: T.DoubleSide, uniforms: { ...skyU(world.sky), ...surfU(world), uMirrorPass: U.uMirrorPass, uTopE: { value: lin(top) }, uLowE: { value: lin(low) }, uGlow: { value: 0 }, uGain: { value: gain }, uFog: { value: 900 } },
+    vertexShader: VERT,
+    fragmentShader: `${FRAG} uniform vec3 uTopE, uLowE; uniform float uGlow, uGain;
+void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 n = normalize(vN), N = normalize(vR*n); if(!gl_FrontFacing && uMirrorPass < .5){ n = -n; N = -N; } if(uMirrorPass > .5) N.y = -N.y;
+ float s = dot(N, uKey.xyz); vec3 e = mix(uLowE, uTopE, N.y*.5 + .5)*(1. - .25*max(-s, 0.)) + uKeyC*smoothstep(-.04, 1.04, s)*.95, c;
+ if(vC.a > .001) c = vC.rgb*vC.a*(.25 + uGlow); else { if(uMirrorPass > .5) c = vC.rgb*e; else c = surface(int(vK + .5), vO, n, vR, vW, normalize(cameraPosition - vW), vC.rgb, e, vec3(0.)); c += vC.rgb*vec3(1.5, .62, .2)*uGlow*smoothstep(.62, .02, vUv.y); }
+ gl_FragColor = vec4(enc(haze(c*uGain)), 1.); }`
   });
 }
 
@@ -147,7 +230,7 @@ export function portalDisc(world, next, R) {
     fragmentShader: `${CODE} varying vec3 vW; varying vec2 vP; uniform float uMirrorPass, uLive, uR, uTime; uniform sampler2D uPortal; uniform vec2 uRes; uniform mat3 uTurn; uniform vec3 uFloor; ${SKY} ${NSKY}
 void main(){ if(uMirrorPass > .5 && vW.y > 0.) discard; vec3 d = normalize(vW - cameraPosition); if(uMirrorPass > .5) d.y = -d.y; d = uTurn*d;
  vec3 f = nsky(vec3(d.x, abs(d.y) + .002, d.z)); if(d.y < 0.) f = mix(f, uFloor*nsky(vec3(0., .5, 0.)) + f*.35, smoothstep(0., .5, -d.y));
- float r = length(vP)/uR; vec2 e = normalize(vP + 1e-5)*pow(smoothstep(.93, 1., r), 2.)*.012;
+ float r = length(vP)/uR; vec2 e = normalize(vP + 1e-5)*pow(smoothstep(.96, 1., r), 2.)*.003;
  vec3 c = f; if(uLive > .001 && uMirrorPass < .5) c = mix(f, dec(texture2D(uPortal, gl_FragCoord.xy/uRes - e).rgb), uLive);
  c *= 1. - .35*smoothstep(.975, 1., r); gl_FragColor = vec4(enc(c), 1.); }`
   }));
@@ -182,21 +265,22 @@ const bump = () => load.on?.(load.done / Math.max(1, load.total));
 export async function bin(url) {
   load.total++; const s = atob(await (await fetch(url)).json()), b = new ArrayBuffer(s.length), y = new Uint8Array(b); for (let i = 0; i < s.length; i++) y[i] = s.charCodeAt(i); load.done++; bump();
   const n = new DataView(b).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))); let o = 4 + n;
-  const P = new Uint16Array(b, o, h.v * 4); o += h.v * 8; const Q = new Uint16Array(b, o, h.v * 2); o += h.v * 4; const N = new Int8Array(b, o, h.v * 4); o += h.v * 4; const C = h.col ? new Uint8Array(b, o, h.v * 4) : null; if (C) o += h.v * 4;
+  const P = new Uint16Array(b, o, h.v * 4); o += h.v * 8; const Q = new Uint16Array(b, o, h.v * 2); o += h.v * 4; const N = new Int8Array(b, o, h.v * 4), K = new Uint8Array(h.v); o += h.v * 4; const C = h.col ? new Uint8Array(b, o, h.v * 4) : null; if (C) o += h.v * 4;
   const I = h.big ? new Uint32Array(b, o, h.i) : new Uint16Array(b, o, h.i);
   const pos = new Float32Array(h.v * 3), uv = new Float32Array(h.v * 2), nor = new Float32Array(h.v * 3);
-  for (let i = 0; i < h.v; i++) { for (let k = 0; k < 3; k++) { pos[i * 3 + k] = P[i * 4 + k] / 65535 * h.sc[k] + h.lo[k]; nor[i * 3 + k] = N[i * 4 + k] / 127; } uv[i * 2] = Q[i * 2] / 65535; uv[i * 2 + 1] = Q[i * 2 + 1] / 65535; }
-  h.attr = { position: new T.BufferAttribute(pos, 3), uv: new T.BufferAttribute(uv, 2), normal: new T.BufferAttribute(nor, 3) }; h.index = new T.BufferAttribute(I, 1); if (C) h.attr.col = new T.BufferAttribute(C, 4, true);
+  for (let i = 0; i < h.v; i++) { for (let k = 0; k < 3; k++) { pos[i * 3 + k] = P[i * 4 + k] / 65535 * h.sc[k] + h.lo[k]; nor[i * 3 + k] = N[i * 4 + k] / 127; } K[i] = N[i * 4 + 3]; uv[i * 2] = Q[i * 2] / 65535; uv[i * 2 + 1] = Q[i * 2 + 1] / 65535; }
+  h.attr = { position: new T.BufferAttribute(pos, 3), uv: new T.BufferAttribute(uv, 2), normal: new T.BufferAttribute(nor, 3), cls: new T.BufferAttribute(K, 1) }; h.index = new T.BufferAttribute(I, 1); if (C) h.attr.col = new T.BufferAttribute(C, 4, true);
   return h;
 }
-export async function tex(url, { data = false, repeat = false, aniso = 8 } = {}) {
-  load.total++;
+export const small = { value: false }; // phones get half the size
+export async function tex(url, { data = false, repeat = false, aniso = 8, grey = false, mips = true, max = small.value ? 2048 : 8192, quiet = false } = {}) {
+  if (!quiet) load.total++;
   const b = await (await fetch(url)).blob();
-  const im = await createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const o = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }; let im = await createImageBitmap(b, o); if (Math.max(im.width, im.height) > max) { const k = max / Math.max(im.width, im.height), w = Math.round(im.width * k), h = Math.round(im.height * k); im.close(); im = await createImageBitmap(b, { ...o, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }); }
   const t = new T.Texture(im); t.flipY = false; t.colorSpace = data ? T.NoColorSpace : T.SRGBColorSpace; t.anisotropy = aniso;
-  t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true;
+  t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = mips; if (grey) { t.format = T.RedFormat; t.colorSpace = T.NoColorSpace; }
   if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.needsUpdate = true; load.done++; bump(); return t;
+  t.needsUpdate = true; if (!quiet) { load.done++; bump(); } return t;
 }
 
 // ---- camera tracks -------------------------------------------------------------
@@ -218,6 +302,7 @@ export class World {
   constructor(o) {
     this.name = o.name; this.scene = new T.Scene(); this.scene.matrixAutoUpdate = false; this.root = new T.Group(); this.scene.add(this.root);
     this.sky = makeSky(o.sky); this.stars = { value: o.stars || 0 }; this.floorTint = lin(o.floor?.color || '#efe7ea').multiplyScalar(.6);
+    const k = o.key || {}; this.key = { value: k.at ? new T.Vector4(...k.at, 1) : new T.Vector4(...V3(...(k.dir || [0, 1, 0])).normalize().toArray(), 0) }; this.keyC = { value: lin(k.color || '#ffffff').multiplyScalar(k.power ?? 1) }; this.keyR = { value: V3(...(k.range || [.6, 1.2]), k.open ?? 1.4) }; // the light that was baked: where it stands, and from which brightness on a spot counts as lit by it
     this.dome = dome(this.sky, this.stars); this.root.add(this.dome);
     this.ground = new T.Mesh(floorGeo, floorMaterial(this, o.floor || {})); this.ground.frustumCulled = false; this.ground.renderOrder = 10; this.root.add(this.ground);
     this.entryY = 8.3; this.cross = .94; this.bloom = o.bloom ?? .5; this.gain = o.gain ?? 1; this.ready = false; this.parts = {};
@@ -250,6 +335,6 @@ export class World {
   }
   clouds(list, o) { this.cloud?.removeFromParent(); this.cloud = cloudMesh(this, list, o); this.root.add(this.cloud); return this.cloud; }
   // one part of the model with its own settings, sharing all textures
-  own(mesh, names) { const m = mesh.material.clone(); for (const k in this.mat.uniforms) if (!names.includes(k)) m.uniforms[k] = this.mat.uniforms[k]; mesh.material = m; return m.uniforms; }
+  own(mesh, names) { const m = bakedMaterial(this); m.side = mesh.material.side; for (const k in this.mat.uniforms) if (!names.includes(k)) m.uniforms[k] = this.mat.uniforms[k]; mesh.material = m; return m.uniforms; }
   update() { }
 }

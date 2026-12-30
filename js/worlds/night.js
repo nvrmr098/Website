@@ -7,8 +7,9 @@ const MR = 10, MC = [0, 17, -64], G4 = H / 4;
 export class Night extends World {
   constructor() {
     super({
-      name: 'night', bloom: .55, gain: 1.25, stars: 1,
+      name: 'night', bloom: .52, gain: 1.36, stars: 1,
       sky: { stops: [[0, '#34479d'], [.07, '#212f7c'], [.22, '#141d5c'], [.46, '#0c1240'], [.8, '#080b2c'], [1, '#070a26']], sun: [0, .2, -1], sunColor: '#c9ccff', halo: [.02, .07, 0, 0] },
+      key: { at: [0, 17, -63], color: '#eceaff', power: 2.6, range: [.14, .5], open: 6 },
       floor: { color: '#dfe1f6', amb: '#1c2560', level: .36, wet: 1 }
     });
     this.net = new Net(); this.ring(MC, 0, MR, 0); this.wideRing = 1.34; this.probe = { x: 0, y: 0, on: 0 }; this.grid = new Float32Array(56 * 56); this.fresh = true; this.paused = false;
