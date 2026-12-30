@@ -1,0 +1,18 @@
+// Quiet, generated sound. One chord per hour of the day. At night the chord is out of tune until the network has learned.
+const CH = [[146.8, 220, 277.2, 370], [196, 246.9, 293.7, 440], [130.8, 196, 246.9, 329.6], [110, 164.8, 220, 277.2], [174.6, 261.6, 329.6, 392], [123.5, 185, 246.9, 311.1]], NOTE = [1, 1.125, 1.25, 1.5, 1.667, 2, 2.25, 2.5, 3];
+export class Sound {
+  constructor(ctx) {
+    const c = this.c = ctx || new (window.AudioContext || window.webkitAudioContext)(), n = c.sampleRate * 3.2, ir = c.createBuffer(2, n, c.sampleRate);
+    for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n; lp += ((Math.random() * 2 - 1) - lp) * (.55 - .45 * t); d[i] = lp * Math.pow(1 - t, 2.6); } }
+    this.out = c.createGain(); this.out.gain.value = 0; const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4; this.out.connect(comp).connect(c.destination);
+    this.wet = c.createConvolver(); this.wet.buffer = ir; const wg = c.createGain(); wg.gain.value = .5; this.wet.connect(wg).connect(this.out);
+    this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 900; this.lp.Q.value = .4; const dry = c.createGain(); dry.gain.value = .35; this.lp.connect(dry).connect(this.out); this.lp.connect(this.wet);
+    this.v = [0, 1, 2, 3].flatMap(i => [-1, 1].map(s => { const o = c.createOscillator(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(); o.type = i ? 'triangle' : 'sine'; o.frequency.value = CH[0][i]; o.detune.value = s * 5; g.gain.value = i ? .035 : .075; l.frequency.value = .05 + .031 * i + .017 * s; lg.gain.value = .014; l.connect(lg).connect(g.gain); o.connect(g).connect(this.lp); o.start(); l.start(); return { o, i, s }; }));
+    const w = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = w.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b += ((Math.random() * 2 - 1) - b) * .03; d[i] = b * 3; } for (let i = 0; i < 4000; i++) { const k = i / 4000; d[i] = d[i] * k + d[d.length - 4000 + i] * (1 - k); }
+    this.wind = c.createBufferSource(); this.wind.buffer = w; this.wind.loop = true; this.wind.loopEnd = 4 - 4000 / c.sampleRate; const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 420; wf.Q.value = .5; this.wg = c.createGain(); this.wg.gain.value = .1; this.wind.connect(wf).connect(this.wg).connect(this.out); this.wind.start(); this.scene = 0; this.last = 0;
+  }
+  on(v) { this.c.resume(); this.out.gain.setTargetAtTime(v ? .8 : 0, this.c.currentTime, v ? .8 : .15); if (!v) setTimeout(() => this.c.suspend(), 900); }
+  // scene, how far the chord is off (0 in tune, 1 lost), brightness
+  tune(i, off, bright) { const t = this.c.currentTime; this.v.forEach(({ o, i: k, s }) => { o.frequency.setTargetAtTime(CH[i][k], t, i === this.scene ? .3 : 1.1); o.detune.setTargetAtTime(s * 5 + off * [30, -140, 170, -90][k] * (s > 0 ? 1 : .6), t, .25); }); this.lp.frequency.setTargetAtTime(500 + 1500 * bright, t, .5); this.scene = i; }
+  pluck(p, a = .12) { const c = this.c, t = c.currentTime; if (t - this.last < .07 || c.state !== 'running') return; this.last = t; const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = CH[this.scene][0] * 2 * NOTE[Math.floor(Math.min(.999, Math.max(0, p)) * NOTE.length)]; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + .008); g.gain.exponentialRampToValueAtTime(.0004, t + 1.5); o.connect(g); g.connect(this.wet); const d = c.createGain(); d.gain.value = .3; g.connect(d).connect(this.out); o.start(t); o.stop(t + 1.6); }
+}
