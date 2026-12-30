@@ -10,7 +10,8 @@ export const U = {
   uDrops: { value: Array.from({ length: 10 }, () => new T.Vector4(0, 0, -99, 0)) },
   uSalt: { value: null },
   uDet: { value: null },   // surface textures, one layer per material
-  uDK: { value: 0 }        // 0..1, fades them in once they have arrived
+  uDK: { value: 0 },       // 0..1, fades them in once they have arrived
+  uDP: { value: 1048576 }  // size of a layer in pixels, squared
 };
 
 // Worlds are drawn in a compact colour code: 10 bits per channel, square root of a soft shoulder. It needs half the memory
@@ -145,11 +146,11 @@ export class Stage {
     while (this.wait.length && g.getQueryParameter(this.wait[0], g.QUERY_RESULT_AVAILABLE)) { const q = this.wait.shift(); if (!g.getParameter(e.GPU_DISJOINT_EXT)) this.times.push(g.getQueryParameter(q, g.QUERY_RESULT) / 1e6); g.deleteQuery(q); }
   }
   relief(tex, n = 1) {
-    const S = tex.image.width / n, o = { type: T.UnsignedByteType, format: T.RGBAFormat, colorSpace: T.NoColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, depthBuffer: false, generateMipmaps: false, anisotropy: Math.min(n > 1 ? 8 : 16, this.aniso) };
+    const S = tex.image.width / n, o = { type: T.UnsignedByteType, format: T.RGBAFormat, colorSpace: T.NoColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, depthBuffer: false, generateMipmaps: false, anisotropy: Math.min(n > 1 ? 4 : 8, this.aniso) };
     const rt = n > 1 ? new T.WebGLArrayRenderTarget(S, S, n * n, o) : new T.WebGLRenderTarget(S, S, o), m = this.mRelief ??= pass(RELIEF, { t: { value: null }, box: { value: new T.Vector4() }, px: { value: 0 }, k: { value: 1 } }), u = m.uniforms; u.t.value = tex; u.px.value = 1 / S;
     if (n > 1) Object.assign(rt.texture, { wrapS: o.wrapS, wrapT: o.wrapT, minFilter: o.minFilter, magFilter: o.magFilter, anisotropy: o.anisotropy });
     for (let i = 0; i < n * n; i++) { if (i === n * n - 1) rt.texture.generateMipmaps = true; u.box.value.set(i % n / n, 1 - (Math.floor(i / n) + 1) / n, 1 / n, 1 / n); u.k.value = n > 1 ? GAIN[i] : 3.66; this.quad.material = m; this.r.setRenderTarget(rt, i); this.r.render(this.qs, this.qc); }
-    this.r.setRenderTarget(null); tex.image.close?.(); tex.dispose(); return rt.texture;
+    this.r.setRenderTarget(null); tex.image.close?.(); tex.dispose(); if (n > 1) U.uDP.value = S * S; return rt.texture;
   }
   // wait until the card has finished everything it was given
   sync() { const p = new Uint8Array(4); this.r.setRenderTarget(null); this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, p); }

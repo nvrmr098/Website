@@ -25,7 +25,7 @@ export class Dawn extends World {
   }
   // Hot-air balloons at sunrise. Sixteen panels each, sewn together, so the cloth bulges between the seams.
   fly(wide) {
-    const C = { coral: '#ff5a3c', cream: '#fbeee6', blue: '#1f3fd6', yellow: '#ffb81c', teal: '#0f8f8c', rose: '#f7a6b4', wicker: '#9a6236', dark: '#2a1c2c' }, col = Object.fromEntries(Object.entries(C).map(([k, v]) => [k, lin(v)])), G = 16, S = 8, H = 44;
+    const C = { coral: '#ff5a3c', cream: '#fbeee6', blue: '#1f3fd6', yellow: '#ffb81c', teal: '#0f8f8c', rose: '#f7a6b4', wicker: '#9a6236', dark: '#2a1c2c' }, col = Object.fromEntries(Object.entries(C).map(([k, v]) => [k, lin(v)])), G = 16, S = 6, H = 32;
     const paint = [(g, v) => v > .9 ? 'blue' : v > .52 && v < .6 ? 'yellow' : g % 2 ? 'coral' : 'cream', (g, v) => ['blue', 'cream', 'rose', 'yellow'][(Math.floor(v * 9) + (g % 2 ? g : 0)) % 4], (g, v) => v > .86 ? 'cream' : (g + Math.floor(v * 6.5)) % 2 ? 'teal' : 'yellow'];
     const at = v => v < .5 ? mix(.17, .97, Math.pow(Math.sin(v * Math.PI), 1.25) * .93 + v * .14) : .97 * Math.sqrt(Math.max(0, 1 - Math.pow((v - .5) / .5, 2.3))) + .0; // radius from mouth to crown
     const make = f => {

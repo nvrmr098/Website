@@ -59,15 +59,15 @@ const MAT = [
   [.36, .02, .00, .20, .045, .06, .05, 15]   // 13 terrazzo
 ];
 const f2 = x => { const s = String(Math.round(x * 1e4) / 1e4); return s.includes('.') ? s : s + '.'; };
-export const SURF = `uniform highp sampler2DArray uDet; uniform float uDS, uDK, uSide, uSalted; uniform vec4 uKey; uniform vec3 uKeyC, uKeyR;
+export const SURF = `uniform highp sampler2DArray uDet; uniform float uDS, uDK, uSide, uSalted, uDP; uniform vec4 uKey; uniform vec3 uKeyC, uKeyR;
 const vec4 SA[14] = vec4[14](${MAT.map(m => `vec4(${m.slice(0, 4).map(f2)})`)});
 const vec4 SB[14] = vec4[14](${MAT.map(m => `vec4(${m.slice(4).map(f2)})`)});
 // texture from three sides, only the sides that count; returns slope in xyz and height in w
-vec4 tri(vec3 p, vec3 n, vec3 dx, vec3 dy, float layer){
+vec4 tri(vec3 p, vec3 n, float lod, float layer){
  vec3 w = max(abs(n) - .3, 0.); w *= w; w /= w.x + w.y + w.z + 1e-5; vec4 r = vec4(0.);
- if(w.z > .02){ vec3 t = textureGrad(uDet, vec3(p.xy, layer), dx.xy, dy.xy).xyz; r += vec4((t.xy*2. - 1.)*vec2(1.), 0., t.z)*w.z; }
- if(w.x > .02){ vec3 t = textureGrad(uDet, vec3(p.zy, layer), dx.zy, dy.zy).xyz; r += vec4(0., t.y*2. - 1., t.x*2. - 1., t.z)*w.x; }
- if(w.y > .02){ vec3 t = textureGrad(uDet, vec3(p.xz, layer), dx.xz, dy.xz).xyz; r += vec4(t.x*2. - 1., 0., t.y*2. - 1., t.z)*w.y; }
+ if(w.z > .02){ vec3 t = textureLod(uDet, vec3(p.xy, layer), lod).xyz; r += vec4((t.xy*2. - 1.)*vec2(1.), 0., t.z)*w.z; }
+ if(w.x > .02){ vec3 t = textureLod(uDet, vec3(p.zy, layer), lod).xyz; r += vec4(0., t.y*2. - 1., t.x*2. - 1., t.z)*w.x; }
+ if(w.y > .02){ vec3 t = textureLod(uDet, vec3(p.xz, layer), lod).xyz; r += vec4(t.x*2. - 1., 0., t.y*2. - 1., t.z)*w.y; }
  return r; }
 // terrazzo all the way through, as if the shape had been cut out of one block
 vec3 chips(vec3 p, vec3 alb){ p = p*7.2 + .31; vec3 i = floor(p), f = fract(p), id = vec3(0.); float a = 9., b = 9.;
@@ -77,8 +77,8 @@ vec3 chips(vec3 p, vec3 alb){ p = p*7.2 + .31; vec3 i = floor(p), f = fract(p), 
  return mix(mix(alb, alb*c, on*.9), alb*vec3(.80, .74, .76), smoothstep(.5, 1.6, w)); }
 // p, n: place and direction on the object itself; R turns them into the world. light: baked. Returns finished light.
 vec3 surface(int k, vec3 p, vec3 n, mat3 R, vec3 W, vec3 V, vec3 alb, vec3 light, vec3 lamp){
- vec4 a = SA[k], b = SB[k]; vec3 q = p*a.x*uDS, dx = dFdx(q), dy = dFdy(q); vec4 t = k == 10 ? vec4(0., 0., 0., .5) : tri(q, n, dx, dy, b.w);
- t.xyz *= uDK; float h = mix(.5, t.w, uDK), m = mix(.5, texture(uDet, vec3(q.xy*.11 + q.z*vec2(.083, .061) + .37, 13.)).z, uDK);
+ vec4 a = SA[k], b = SB[k]; vec3 q = p*a.x*uDS, dx = dFdx(q), dy = dFdy(q); float l0 = dot(dx, dx), l1 = dot(dy, dy), lod = .5*log2(max(min(l0, l1)*1.7, max(l0, l1)*.16)*uDP); vec4 t = k == 10 ? vec4(0., 0., 0., .5) : tri(q, n, lod, b.w);
+ t.xyz *= uDK; float h = mix(.5, t.w, uDK), m = mix(.5, textureLod(uDet, vec3(q.xy*.11 + q.z*vec2(.083, .061) + .37, 13.), max(lod - 3., 1.)).z, uDK);
  vec3 N0 = normalize(R*n), g = t.xyz*a.y; g -= n*dot(n, g); vec3 N = normalize(R*normalize(n - g));
  if(k == 10 && n.y > .8){ vec2 u = W.xz*2.6; N = normalize(N + .05*vec3(sin(u.x + uTime*1.3) + sin(u.y*1.7 - uTime), 0., cos(u.y + uTime*1.1) + sin(u.x*1.9 + uTime*.8))); }
  // paint: blotches and grain
@@ -98,7 +98,7 @@ vec3 surface(int k, vec3 p, vec3 n, mat3 R, vec3 W, vec3 V, vec3 alb, vec3 light
  vec3 tint = k == 11 ? alb : vec3(1.); c += tint*(env*fr*open*mix(1., .35, ro) + uKeyC*spec*mix(sun, 1., uKey.w*.0)*mix(1., .5, ro));
  return c; }
 `;
-export const surfU = w => ({ uDet: U.uDet, uDK: U.uDK, uDS: { value: 1 }, uSide: { value: 0 }, uSalted: { value: 1 }, uKey: w.key, uKeyC: w.keyC, uKeyR: w.keyR, uTime: U.uTime });
+export const surfU = w => ({ uDet: U.uDet, uDP: U.uDP, uDK: U.uDK, uDS: { value: 1 }, uSide: { value: 0 }, uSalted: { value: 1 }, uKey: w.key, uKeyC: w.keyC, uKeyR: w.keyR, uTime: U.uTime });
 
 // ---- salt floor ----------------------------------------------------------
 export function floorMaterial(world, o) {
@@ -117,7 +117,7 @@ void main(){
   vec3 V = cameraPosition - vW; float dist = length(V); V /= dist; vec2 p = vW.xz;
   if(length(p - uHole.xy) < uHole.z) discard;
   float near = 1. - smoothstep(18., 150., dist), close = (1. - smoothstep(9., 44., dist))*uDK;
-  vec3 a = texture2D(uSalt, p/15.).rgb, b = texture2D(uSalt, p.yx/61. + .31).rgb, cr = mix(vec3(.5), texture(uDet, vec3(p*.62, 12.)).xyz, close);
+  vec2 qx = dFdx(p)*.62, qy = dFdy(p)*.62; vec3 a = texture2D(uSalt, p/15.).rgb, b = textureLod(uSalt, p.yx/61. + .31, clamp(1.5 + log2(dist*.03), 2., 7.)).rgb, cr = vec3(.5); if(close > .002) cr = mix(cr, textureGrad(uDet, vec3(p*.62, 12.), qx, qy).xyz, close);
   vec2 s0 = (a.rg*2. - 1.)*near, s1 = (cr.rg*2. - 1.);
   float height = mix(.18, a.b, near) + (b.b - .17)*.45 + (cr.b - .5)*.07;
   float dry = smoothstep(uLevel - .07, uLevel + .07, height);
