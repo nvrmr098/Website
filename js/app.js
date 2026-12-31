@@ -114,17 +114,17 @@ words(); csel.value = ccl; measure();
 const boot = $('#boot'), flat = () => { root.classList.add('flat'); root.classList.remove('live'); boot.remove(); words(); };
 try {
   const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw 'no webgl2'; t.getExtension('WEBGL_lose_context')?.loseContext();
-  const [{ Director }, core, a, b, c, d, e, f] = await Promise.all([import('./director.js'), import('./core.js'), import('./worlds/dawn.js'), import('./worlds/noon.js'), import('./worlds/dusk.js'), import('./worlds/night.js'), import('./worlds/inside.js'), import('./worlds/blue.js')]);
+  const [{ Director }, core, q, a, b, c, d, e, f] = await Promise.all([import('./director.js'), import('./core.js'), import('./quality.js'), import('./worlds/dawn.js'), import('./worlds/noon.js'), import('./worlds/dusk.js'), import('./worlds/night.js'), import('./worlds/inside.js'), import('./worlds/blue.js')]);
   root.classList.add('live'); measure(); const cv = $('#view'); D = window.D = new Director(cv, [new a.Dawn(), new b.Noon(), new c.Dusk(), new d.Night(), new e.Inside(), new f.Blue()]);
   core.load.on = k => $('#bootc')?.setAttribute('stroke-dasharray', `${Math.round(clamp(k * .92) * 100)} 100`);
   // The canvas has every pixel of the screen. The picture behind it is drawn larger than that when the graphics card has time to spare, a little smaller when it has not.
-  const cap = +Q.get('dpr') || 2, qual = { lo: .8, hi: 1, cool: 0, ok: 0, beat: 16.7, gaps: [] }, fit = () => { measure(); const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(devicePixelRatio || 1, cap, Math.sqrt(8.4e6 / (w * h))), s = D.stage; qual.hi = Math.min(d < 1.3 ? 1.5 : d < 1.8 ? 1.25 : 1, Math.sqrt(6e6 / (w * h * d * d))); qual.lo = Math.min(qual.hi, d < 1.3 ? .8 : d < 1.8 ? .66 : .5); if (!Q.has('q')) s.scale = clamp(s.scale, qual.lo * (s.samples ? 1 : .7), qual.hi); D.resize(w, h, d); if (core.load.done === core.load.total) D.replan(() => Object.assign(new a.Dawn(), { lift })); };
+  const cap = +Q.get('dpr') || 2, qual = new q.Quality(), fit = () => { measure(); const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(devicePixelRatio || 1, cap, Math.sqrt(8.4e6 / (w * h))), s = D.stage; qual.hi = Math.min(d < 1.3 ? 1.5 : d < 1.8 ? 1.25 : 1, Math.sqrt(6e6 / (w * h * d * d))); qual.lo = Math.min(qual.hi, d < 1.3 ? .8 : d < 1.8 ? .66 : .5); if (!Q.has('q')) s.scale = clamp(s.scale, qual.lo * (s.samples ? 1 : .7), qual.hi); D.resize(w, h, d); if (core.load.done === core.load.total) D.replan(() => Object.assign(new a.Dawn(), { lift })); };
   if (Q.has('q')) D.stage.scale = +Q.get('q');
   await D.init(cv.clientWidth / cv.clientHeight); fit(); let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fit, 120); });
   const hash = ch.findIndex(s => '#' + s.id === location.hash); if (hash > 0) { Ps = Pt = hash + READ[hash]; scrollTo({ top: toY(Ps), behavior: 'instant' }); } else Ps = Pt = toP(scrollY);
   await D.warm(0);
   if (!Q.has('still') && !Q.has('q')) { // draw a few frames behind the loading ring to see how fast this card is
-    const s = D.stage, one = () => { const t = performance.now(); D.frame(Ps, 1, .016); s.sync(); return performance.now() - t; }; one(); one(); const ms = Math.min(one(), one(), one(), one()); if (ms > 60) s.samples = 2; if (ms > 140) s.samples = 0; s.scale = clamp(Math.round(Math.sqrt(9.5 / ms) * 20) / 20, qual.lo, qual.hi); fit(); one(); s.times.length = 0;
+    const s = D.stage, one = () => { const t = performance.now(); D.frame(Ps, 1, .016); s.sync(); return performance.now() - t; }; one(); one(); const ms = Math.min(one(), one(), one(), one()); await new Promise(f => setTimeout(f, 40)); s.clock(false); [s.samples, s.scale] = qual.start(s, ms); fit(); one(); s.times.length = 0;
   }
 
   // pointer
@@ -149,17 +149,7 @@ try {
     const q = Math.floor(P), h = H[q] + (H[q + 1] - H[q]) * smooth(.5, 1, P - q), hh = Math.floor(h) % 24, mm = Math.floor(h % 1 * 60); clock.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; hand.setAttribute('transform', `rotate(${h * 15} 60 60)`);
     if (i === 3) { const m = D.worlds[3]; $('#m-step').textContent = m.net.t.toLocaleString(lang); $('#m-err').textContent = (m.net.err * 100).toLocaleString(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + '%'; if (easel) { const [x, y, r] = D.spot([0, 17, -64], 11.2); easel.style.cssText = `left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px`; } }
   }
-  // Goes by the time the graphics card really needs, not by dropped frames: another busy tab must not blur the picture.
-  const med = a => [...a].sort((x, y) => x - y)[a.length >> 1];
-  function tune(now) {
-    const s = D.stage, gap = now - (tune.p || now); tune.p = now; if (core.load.done < core.load.total || document.hidden || now < qual.cool) { qual.gaps.length = s.times.length = 0; return; }
-    if (gap > 0 && gap < 300) qual.gaps.push(gap); const has = s.times.length >= 16; if (!has && qual.gaps.length < 48) return;
-    const g = med(qual.gaps) || 16.7, m = has ? med(s.times) : 0, real = m > .3, still_ = Math.abs(Pt - Ps) < .002; if (qual.gaps.length > 20) qual.beat = Math.min(qual.beat, Math.max(6, g)); qual.gaps.length = s.times.length = 0; let to = s.scale;
-    if (real) { if (m > 13.5) to = s.scale * Math.max(.7, Math.sqrt(10.5 / m)); else if (m < 8.4 && still_ && g < qual.beat * 1.5) { if (++qual.ok > 2) to = s.scale * Math.min(1.25, Math.sqrt(10.4 / m)); } else qual.ok = 0; }
-    else if (!s.tq && g > 21 && g > qual.beat * 1.35) to = s.scale * (g > 40 ? .75 : .87);
-    const lo = qual.lo * (s.samples ? 1 : .7); if (to < s.scale && s.scale <= lo * 1.02) { if (!s.samples) return; s.samples = s.samples > 2 ? 2 : 0; qual.cool = now + 1200; return fit(); }
-    to = clamp(Math.round(to * 20) / 20, lo, qual.hi); if (Math.abs(to - s.scale) > .045) { s.scale = to; qual.ok = 0; qual.cool = now + 1000; fit(); }
-  }
+  const tune = now => { const s = D.stage, r = qual.step(now, s, Math.abs(Pt - Ps) < .002, core.load.done < core.load.total || document.hidden); if (r) { [s.samples, s.scale] = r; fit(); } };
   const hold = P => { if (!still) return P; const i = Math.floor(P + .5); return P - Math.floor(P) > .8 ? (Math.floor(P) + 1) % N + READ[(Math.floor(P) + 1) % N] : Math.floor(P) + READ[Math.floor(P)]; };
   function frame(now) {
     requestAnimationFrame(frame); const dt = Math.min(.05, (now - t0) / 1000 || .016); t0 = now;

@@ -81,6 +81,7 @@ export class Stage {
     const gl = this.gl = r.getContext(); this.float = !!(r.extensions.get('EXT_color_buffer_float') || r.extensions.get('EXT_color_buffer_half_float'));
     this.aniso = r.capabilities.getMaxAnisotropy(); this.tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.open = null; this.wait = []; this.times = [];
     this.quad = new T.Mesh(TRI, null); this.quad.frustumCulled = false; this.qs = new T.Scene(); this.qs.add(this.quad); this.qc = new T.Camera();
+    this.none = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); this.none.needsUpdate = true;
     this.samples = 4; this.scale = 1; this.mirrorScale = .6; this.key = '';
     this.mFirst = pass(FIRST, { t: { value: null }, px: { value: new T.Vector2() } });
     this.mDown = pass(DOWN, { t: { value: null }, px: { value: new T.Vector2() } });
@@ -129,6 +130,7 @@ export class Stage {
       }
     }
     this.only(target, x0, y0, x1, y1);
+    U.uPortal.value = target === this.portal ? this.none : this.portal.texture; // a picture cannot be drawn and read at the same time: without this the rings inside a ring stay empty
     r.setRenderTarget(target); r.render(w.scene, cam);
   }
   present() {
