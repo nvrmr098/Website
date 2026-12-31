@@ -34,12 +34,17 @@ csel.onchange = () => setCC(csel.value);
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, ch = $$('.ch'), N = ch.length, tail = $('.tail'), veil = $('.veil'), H = [5.5, 9, 18, 23, 26, 28, 29.5];
 const beats = $$('.beat').map(e => ({ e, i: ch.indexOf(e.closest('.ch')), a: +e.dataset.in, b: +e.dataset.out, g: e.dataset.g || (e.closest('.col') ? 'c' : ''), on: null, o: -1 }));
 beats.forEach(b => { const q = b.g ? beats.filter(x => x.i === b.i && x.g === b.g) : [b]; b.A = Math.min(...q.map(x => x.a)); b.B = Math.max(...q.map(x => x.b)); });
-let tops = [], end = 1, stacked = false, seq = false, vh = innerHeight;
+let tops = [], end = 1, stacked = false, seq = false, vh = innerHeight, lift = 0, lastV = -1;
+// How high each block of words reaches, for the shade behind it. On a phone the town also moves up until the first words fit below it.
+function reach() {
+  const h = veil.offsetHeight || vh; for (const b of beats) b.v = Math.round(clamp(1 - b.e.offsetTop / h, .1, .9) * 100); lastV = -1;
+  const l = stacked ? clamp(.5 + .271 * innerWidth / h - beats[0].e.offsetTop / h + .012, 0, .085) : 0; if (Math.abs(l - lift) > .004) lift = l; const w = D?.worlds[0]; if (w && w.lift !== lift) { w.lift = lift; w.paths = null; }
+}
 function measure() {
-  vh = innerHeight; stacked = innerWidth / innerHeight < 1.18 || innerWidth <= 760; seq = stacked || innerHeight < 660; root.classList.toggle('seq', seq);
+  vh = innerHeight; stacked = innerWidth / innerHeight < 1.18 || innerWidth <= 760; seq = stacked || innerHeight < 660; root.classList.toggle('seq', seq); const tall = $('.pin').offsetHeight; root.classList.toggle('short', stacked && tall < 700); root.classList.toggle('tiny', stacked && tall < 620); // short: a phone with its address bar showing
   if (root.classList.contains('flat')) return;
   ch.forEach(s => { s.style.height = s.dataset.len * (stacked ? 1.12 : 1) + 'vh'; }); tail.style.height = '100vh';
-  label(); tops = ch.map(s => s.offsetTop); end = document.documentElement.scrollHeight - innerHeight; tops.push(end);
+  label(); reach(); tops = ch.map(s => s.offsetTop); end = document.documentElement.scrollHeight - innerHeight; tops.push(end);
 }
 const toP = y => { let i = 0; while (i < N - 1 && y >= tops[i + 1]) i++; return i + clamp((y - tops[i]) / (tops[i + 1] - tops[i])); };
 const toY = P => { const i = Math.min(N - 1, Math.floor(P)); return tops[i] + (P - i) * (tops[i + 1] - tops[i]); };
@@ -69,7 +74,7 @@ document.addEventListener('click', e => { const a = e.target.closest('a[href^="#
 document.addEventListener('focusin', e => { const b = beats.find(b => b.e.contains(e.target)); if (b && D && !b.on && e.target.matches(':focus-visible')) { const a = Math.max(0, b.a); const P = b.i + a + Math.min(.12, (b.b - a) * .4); scrollTo({ top: toY(P), behavior: 'instant' }); } });
 
 // ---- projects -----------------------------------------------------------------------------------------
-function pick(i) { sel = (i + WORKS.length) % WORKS.length; $$('li', works).forEach((l, k) => l.classList.toggle('now', k === sel)); $('#w-pos').textContent = SAY[lang].pos(sel + 1, WORKS.length); D?.worlds[4].turn(WORKS[sel].globe); }
+function pick(i) { sel = (i + WORKS.length) % WORKS.length; $$('li', works).forEach((l, k) => l.classList.toggle('now', k === sel)); $('#w-pos').textContent = SAY[lang].pos(sel + 1, WORKS.length); D?.worlds[4].turn(WORKS[sel].globe); if (stacked) reach(); }
 $('#w-prev').onclick = () => pick(sel - 1); $('#w-next').onclick = () => pick(sel + 1);
 addEventListener('keydown', e => { if (scene !== 4 || e.target.matches('input,textarea,select')) return; if (e.key === 'ArrowLeft') pick(sel - 1); if (e.key === 'ArrowRight') pick(sel + 1); });
 
@@ -113,7 +118,7 @@ try {
   root.classList.add('live'); measure(); const cv = $('#view'); D = window.D = new Director(cv, [new a.Dawn(), new b.Noon(), new c.Dusk(), new d.Night(), new e.Inside(), new f.Blue()]);
   core.load.on = k => $('#bootc')?.setAttribute('stroke-dasharray', `${Math.round(clamp(k * .92) * 100)} 100`);
   // The canvas has every pixel of the screen. The picture behind it is drawn larger than that when the graphics card has time to spare, a little smaller when it has not.
-  const cap = +Q.get('dpr') || 2, qual = { lo: .8, hi: 1, cool: 0, ok: 0, beat: 16.7, gaps: [] }, fit = () => { measure(); const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(devicePixelRatio || 1, cap, Math.sqrt(8.4e6 / (w * h))), s = D.stage; qual.hi = Math.min(d < 1.3 ? 1.5 : d < 1.8 ? 1.25 : 1, Math.sqrt(6e6 / (w * h * d * d))); qual.lo = Math.min(qual.hi, d < 1.3 ? .8 : d < 1.8 ? .66 : .5); if (!Q.has('q')) s.scale = clamp(s.scale, qual.lo * (s.samples ? 1 : .7), qual.hi); D.resize(w, h, d); if (core.load.done === core.load.total) D.replan(() => new a.Dawn()); };
+  const cap = +Q.get('dpr') || 2, qual = { lo: .8, hi: 1, cool: 0, ok: 0, beat: 16.7, gaps: [] }, fit = () => { measure(); const w = cv.clientWidth, h = cv.clientHeight, d = Math.min(devicePixelRatio || 1, cap, Math.sqrt(8.4e6 / (w * h))), s = D.stage; qual.hi = Math.min(d < 1.3 ? 1.5 : d < 1.8 ? 1.25 : 1, Math.sqrt(6e6 / (w * h * d * d))); qual.lo = Math.min(qual.hi, d < 1.3 ? .8 : d < 1.8 ? .66 : .5); if (!Q.has('q')) s.scale = clamp(s.scale, qual.lo * (s.samples ? 1 : .7), qual.hi); D.resize(w, h, d); if (core.load.done === core.load.total) D.replan(() => Object.assign(new a.Dawn(), { lift })); };
   if (Q.has('q')) D.stage.scale = +Q.get('q');
   await D.init(cv.clientWidth / cv.clientHeight); fit(); let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fit, 120); });
   const hash = ch.findIndex(s => '#' + s.id === location.hash); if (hash > 0) { Ps = Pt = hash + READ[hash]; scrollTo({ top: toY(Ps), behavior: 'instant' }); } else Ps = Pt = toP(scrollY);
@@ -138,6 +143,7 @@ try {
     const s = Math.min(N - 1, Math.floor(P + .06)) % N; scene = i;
     for (const b of beats) { const a = seq ? b.a : b.A, z = seq ? b.b : b.B, x = P - b.i, o = still ? +(x >= a - .06 && x < z + .1) : smooth(a - .05, a, x) * (1 - smooth(z, z + .05, x)); if (Math.abs(o - b.o) > .003 || (o === 0) !== (b.o === 0)) { b.o = o; b.e.style.opacity = o; b.e.style.transform = still ? '' : `translateY(${((1 - smooth(a - .05, a, x)) * 22 - smooth(z, z + .05, x) * 22).toFixed(1)}px)`; } const on = o > .5; if (on !== b.on) { b.on = on; b.e.classList.toggle('on', on); } }
     const say = Math.max(...beats.map(b => b.o)), [k, sc] = mood(i, t), key = k + sc + (say > .05); if (key !== lastMood) { lastMood = key; document.body.style.color = INK[k][0]; veil.style.color = say > .05 ? sc : 'transparent'; veil.classList.toggle('low', i === 0); }
+    let v = 0; for (const b of beats) if (b.o > .06 && b.v > v) v = b.v; if (v && v !== lastV) { lastV = v; veil.style.setProperty('--v', v + '%'); }
     if (!hinted && i === 0 && P < .01 && performance.now() - opened > 5200) { hinted = true; caption(6); }
     if (i !== lastScene) { lastScene = i; caption(i); $$('.links a,.day a').forEach(a => { a.getAttribute('href') === '#' + ch[i].id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'); }); if (drawing && i !== 3) draw(false); }
     const q = Math.floor(P), h = H[q] + (H[q + 1] - H[q]) * smooth(.5, 1, P - q), hh = Math.floor(h) % 24, mm = Math.floor(h % 1 * 60); clock.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; hand.setAttribute('transform', `rotate(${h * 15} 60 60)`);

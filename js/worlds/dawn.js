@@ -37,7 +37,7 @@ export class Dawn extends World {
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(P), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array(U), 2)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(N), 3)); g.setAttribute('col', new T.BufferAttribute(new Uint8Array(Q), 4, true)); g.setAttribute('cls', new T.BufferAttribute(new Uint8Array(K), 1)); g.setIndex(I); g.computeVertexNormals(); return g;
     };
     // [x, y, z, size, phase]
-    const L = wide ? [[-37, 31, -34, 5.6, 0], [32, 42, -86, 5.4, 2.1], [8, 59, -190, 5.2, 4.4]] : [[-11.5, 43, -112, 5.2, 0], [13, 42, -150, 5, 2.1], [0, 46, -230, 5, 4.4]];
+    const L = wide ? [[-37, 31, -34, 5.6, 0], [32, 42, -86, 5.4, 2.1], [8, 59, -190, 5.2, 4.4]] : [[0, 0, 0, 5.4, 0], [0, 0, 0, 5.6, 2.1], [0, 0, 0, 5.4, 4.4]];
     this.air = L.map(([x, y, z, s, ph], i) => { const m = new T.Mesh(make(paint[i]), airMaterial(this, { gain: this.gain })); m.material.uniforms.uDS.value = s; m.material.uniforms.uSalted.value = 0; m.scale.setScalar(s); m.position.set(x, y, z); m.userData = { x, y, ph }; m.frustumCulled = false; this.root.add(m); return m; });
   }
   path(a) {
@@ -50,9 +50,12 @@ export class Dawn extends World {
       ]);
     }
     const f = a < .62 ? 56 : 50, hh = Math.tan(f * Math.PI / 360) * a, d = 21.5 / hh * .95, H = 13.4 * (d + 34) / 34 + 2;
-    this.entry = [0, d + 60];
+    this.entry = [0, d + 60]; const up = -2 * (this.lift || 0);
+    // on a tall screen the balloons get a place in the picture (left to right, bottom to top, metres away), whatever the shape of the screen
+    const s = Math.sin(Math.atan2(H - 1.5, d + 22)), c = Math.cos(Math.atan2(H - 1.5, d + 22)), q = Math.tan(f * Math.PI / 360);
+    this.air?.forEach((m, i) => { const [u, v, D] = [[-.69, .66, 172], [.78, .7, 205], [-.28, .81, 285]][i], y = (v + up) * q; Object.assign(m.userData, { x: u * q * a * D, y: H + (y * c - s) * D }); m.position.z = d - 4 - (c + y * s) * D; });
     return track([
-      [-.06, 0, 8.3, d + 60, 0, 8.3, 0, 50, 0, 0], [0, 0, H, d - 4, 0, 1.5, -26, f, 0, 0], [.16, 0, H - 2, d - 12, 0, 2, -27, f, 0, 0],
+      [-.06, 0, 8.3, d + 60, 0, 8.3, 0, 50, 0, 0], [0, 0, H, d - 4, 0, 1.5, -26, f, 0, up], [.16, 0, H - 2, d - 12, 0, 2, -27, f, 0, up],
       [.52, 0, 30, 8, 0, 9, -60, f + 2, 0, 0], [.76, 0, 20, -34, 0, 13, -68, f + 4, 0, 0], [.94, 0, 13.4, -67.5, 0, 13.4, -120, 50, 0, 0]
     ]);
   }
